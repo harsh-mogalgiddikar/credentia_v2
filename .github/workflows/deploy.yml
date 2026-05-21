@@ -1,0 +1,70 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to EC2 (ap-south-1)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          ORACLE_MNEMONIC: ${{ secrets.ORACLE_MNEMONIC }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          ADMIN_ADDRESSES: ${{ secrets.ADMIN_ADDRESSES }}
+          PLATFORM_WALLET: ${{ secrets.PLATFORM_WALLET }}
+          MOCK_KYC: ${{ secrets.MOCK_KYC }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ORACLE_MNEMONIC,SUPABASE_URL,SUPABASE_ANON_KEY,SUPABASE_SERVICE_KEY,SESSION_SECRET,ADMIN_ADDRESSES,PLATFORM_WALLET,MOCK_KYC
+          script: |
+            set -e
+
+            # ── Pull latest code ──────────────────────────────────────
+            cd /home/ubuntu/credencia
+            git pull origin main
+
+            # ── Regenerate .env from GitHub Secrets ───────────────────
+            # Static config (non-secret)
+            printf 'ALGORAND_NETWORK=testnet\n'                                         > .env
+            printf 'ALGOD_SERVER=https://testnet-api.algonode.cloud\n'                 >> .env
+            printf 'ALGOD_TOKEN=\n'                                                    >> .env
+            printf 'ALGOD_PORT=443\n'                                                  >> .env
+            printf 'INDEXER_SERVER=https://testnet-idx.algonode.cloud\n'               >> .env
+            printf 'INDEXER_TOKEN=\n'                                                  >> .env
+            printf 'INDEXER_PORT=443\n'                                                >> .env
+            printf 'KYC_REGISTRY_APP_ID=759379619\n'                                   >> .env
+            printf 'CREDIT_SCORE_APP_ID=759379629\n'                                   >> .env
+            printf 'LENDING_POOL_APP_ID=759454547\n'                                   >> .env
+            printf 'LOAN_MANAGER_APP_ID=759454548\n'                                   >> .env
+            printf 'REPAYMENT_ESCROW_APP_ID=759379632\n'                               >> .env
+            printf 'REDIS_URL=redis://redis:6379\n'                                    >> .env
+            printf 'FRONTEND_URLS=https://${{ secrets.EC2_HOST }}.nip.io,http://${{ secrets.EC2_HOST }}\n' >> .env
+            printf 'PORT=3001\n'                                                       >> .env
+            printf 'NODE_ENV=development\n'                                            >> .env
+            # Secrets from GitHub (passed via envs:)
+            printf 'ORACLE_MNEMONIC=%s\n'       "$ORACLE_MNEMONIC"                    >> .env
+            printf 'SUPABASE_URL=%s\n'          "$SUPABASE_URL"                       >> .env
+            printf 'SUPABASE_ANON_KEY=%s\n'     "$SUPABASE_ANON_KEY"                  >> .env
+            printf 'SUPABASE_SERVICE_KEY=%s\n'  "$SUPABASE_SERVICE_KEY"               >> .env
+            printf 'SESSION_SECRET=%s\n'        "$SESSION_SECRET"                     >> .env
+            printf 'ADMIN_ADDRESSES=%s\n'       "$ADMIN_ADDRESSES"                    >> .env
+            printf 'PLATFORM_WALLET=%s\n'       "$PLATFORM_WALLET"                    >> .env
+            printf 'MOCK_KYC=%s\n'              "$MOCK_KYC"                           >> .env
+
+            # ── Rebuild and restart all containers ────────────────────
+            cd backend
+            docker compose --profile prod up -d --build --remove-orphans
+
+            echo "=== Deployment complete ==="
+            docker compose ps
